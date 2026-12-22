@@ -1,0 +1,12 @@
+{
+  "name": "dipple",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "engines": { "node": ">=20" },
+  "scripts": {
+    "dev": "node scripts/serve.mjs",
+    "test": "node --test"
+  },
+  "devDependencies": { "playwright": "^1.48.0" }
+}

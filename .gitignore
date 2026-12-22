@@ -1,0 +1,7 @@
+node_modules/
+shots/
+reference/look-*.png
+reference/fonts/Satoshi*
+__pycache__/
+.DS_Store
+.claude/settings.local.json
