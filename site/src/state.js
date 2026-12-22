@@ -63,7 +63,7 @@ export class PoolState {
     const n = spikeCount(notes);
     this.weights.forEach((s, i) => { s.target = i + 3 === n ? 1 : 0; });
     this.presence.target = notes.length ? 1 : 0;
-    this.omega = (notes.length ? 6.2 : 2.4) * (this.reduced ? 0.5 : 1);
+    this.omega = (notes.length ? 6.2 : 2.0) * (this.reduced ? 0.5 : 1);
     if (!notes.length && !was.length) return;
 
     const opts = notes.length

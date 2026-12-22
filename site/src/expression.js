@@ -15,6 +15,7 @@ export class Expression {
     this.pedal = false;
     this.held = 0;
     this.strikeAt = -9;
+    this.strikeSize = 0;    // notes in the current strike
     this.recent = [];
   }
 
@@ -30,6 +31,7 @@ export class Expression {
       this.strikeAt = t;
       this.recent.push(t);
     }
+    this.strikeSize = sameStrike ? this.strikeSize + 1 : 1;
     const r = clamp((note - 62) / 34, -1, 1);
     this.registerGoal = sameStrike ? mix(this.registerGoal, r, 0.4) : mix(this.registerGoal, r, 0.75);
     this.held++;
@@ -58,9 +60,10 @@ export class Expression {
     const r = clamp((note - 62) / 34, -1, 1), linger = this.pedal ? 1 : this.legato;
     const spread = ((note * 0.618034) % 1) * 2 - 1; // the same key always lands near the same spot
     return {
-      x: clamp((note - 64) / 40, -1, 1) * 0.72 + (random() - 0.5) * 0.08,
+      x: clamp((note - 63) / 32, -1, 1) * 0.72 + (random() - 0.5) * 0.08,
       y: spread * 0.42 + (random() - 0.5) * 0.08,
-      strength: 0.16 + 0.95 * vel * vel + 0.1 * vel,
+      // a chord is several droplets at once, so each is gentler and they mix instead of tearing the rings
+      strength: (0.12 + 0.62 * Math.pow(vel, 1.4)) / (1 + 0.3 * Math.max(0, this.strikeSize - 1)),
       rings: 3.4 + 1.5 * r,               // wide for low notes, fine for high ones
       speed: mix(0.62, 0.42, linger) * (1 - 0.2 * r),
       decay: mix(2.6, 0.75, linger) * (1 + 0.25 * r),
