@@ -88,8 +88,16 @@ export class Keyboard {
     this.hub.noteOn('keyboard:' + e.code, played, this.velocity());
     return true;
   }
+  /** On the loading screen any key plays, even ones without a note of their own. */
+  playAny(e, note = 62) {
+    if (e.repeat || e.metaKey || e.ctrlKey || e.altKey || this.down.has(e.code)) return false;
+    if (/^(Tab|Escape|CapsLock|Shift|Meta|Control|Alt|Fn|F\d|Audio|Media|Brightness|$)/.test(e.code) || e.target?.closest?.('button')) return false;
+    this.down.set(e.code, note);
+    this.hub.noteOn('keyboard:' + e.code, note, this.velocity());
+    return true;
+  }
   keyup(e) {
-    if (e.code === 'Space') { this.hub.setPedal('keyboard', false); return; }
+    if (e.code === 'Space') this.hub.setPedal('keyboard', false);
     const note = this.down.get(e.code);
     if (note === undefined) return;
     this.down.delete(e.code);

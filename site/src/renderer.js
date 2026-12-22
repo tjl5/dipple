@@ -1,5 +1,5 @@
 // WebGL2 drawing. Holds no musical state: main.js hands it plain numbers every frame.
-import { POOL_VS, GRAIN_FS, SCREEN_VS, DOWN_FS, BLUR_FS, FINAL_FS, MAX_DROPS, MAX_LAYERS, PALETTE_W, PALETTE_ROWS } from './glsl.js';
+import { POOL_VS, TEXT_VS, MAX_RIPPLES, GRAIN_FS, SCREEN_VS, DOWN_FS, BLUR_FS, FINAL_FS, MAX_DROPS, MAX_LAYERS, PALETTE_W, PALETTE_ROWS } from './glsl.js';
 
 export class Renderer {
   constructor(canvas) {
@@ -12,6 +12,8 @@ export class Renderer {
     this.dropA = new Float32Array(MAX_DROPS * 4);
     this.dropB = new Float32Array(MAX_DROPS * 4);
     this.layers = new Float32Array(MAX_LAYERS * 4);
+    this.ripples = new Float32Array(MAX_RIPPLES * 4);
+    this.generation = 0;       // goes up when textures were lost and must be made again
     canvas.addEventListener('webglcontextlost', (e) => { e.preventDefault(); this.lost = true; });
     canvas.addEventListener('webglcontextrestored', () => { this.init(); this.lost = false; this.onRestore?.(); });
     this.init();
@@ -24,6 +26,8 @@ export class Renderer {
     this.vao = gl.createVertexArray();
     gl.bindVertexArray(this.vao);
     this.pool = this.program(POOL_VS, GRAIN_FS);
+    this.text = this.program(TEXT_VS, GRAIN_FS);
+    this.generation++;
     this.down = this.program(SCREEN_VS, DOWN_FS);
     this.blur = this.program(SCREEN_VS, BLUR_FS);
     this.final = this.program(SCREEN_VS, FINAL_FS);
@@ -127,7 +131,39 @@ export class Renderer {
     gl.drawArrays(gl.POINTS, 0, s.count);
   }
 
-  /** f: {time, flow, pool?, texts?} with positions in device pixels */
+  /** Upload sampled letter points once per context and keep the texture on the glyph itself. */
+  pointTexture(glyph) {
+    if (glyph.tex && glyph.generation === this.generation) return glyph.tex;
+    const gl = this.gl;
+    gl.activeTexture(gl.TEXTURE1);
+    glyph.tex = this.texture(gl.RG32F, 128, glyph.points.length / 256, gl.RG, gl.FLOAT, glyph.points, gl.NEAREST);
+    gl.activeTexture(gl.TEXTURE0);
+    glyph.generation = this.generation;
+    return glyph.tex;
+  }
+  freeGlyph(glyph) { if (glyph.tex && glyph.generation === this.generation) this.gl.deleteTexture(glyph.tex); glyph.tex = null; }
+
+  drawText(f, s) {
+    const gl = this.gl, u = this.text.u, tex = this.pointTexture(s.glyph);
+    const wanted = s.glyph.area * s.density, count = Math.round(Math.min(60000, wanted * f.quality * Math.min(2, Math.max(1, s.scale))));
+    this.common(this.text, f, s, (s.gain * wanted) / count);
+    gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, tex); gl.uniform1i(u.uPoints, 1); gl.activeTexture(gl.TEXTURE0);
+    gl.uniform1i(u.uPointCount, s.glyph.points.length / 2);
+    gl.uniform1f(u.uSize, s.size); gl.uniform2f(u.uSpan, s.glyph.lo, s.glyph.hi);
+    gl.uniform1f(u.uScatter, s.scatter); gl.uniform1f(u.uFade, s.fade ?? 1);
+    gl.uniform3fv(u.uGather, s.gather); gl.uniform1f(u.uGatherFar, s.gatherFar);
+    gl.uniform4fv(u.uBlow, s.blow || [-1, 0, 1, 0]); gl.uniform2fv(u.uSink, s.sink || [-1, 1]);
+    const rip = (s.ripples || []).slice(-MAX_RIPPLES);
+    rip.forEach((r, i) => this.ripples.set(r, i * 4));
+    gl.uniform1i(u.uRippleCount, rip.length); gl.uniform4fv(u.uRipples, this.ripples);
+    gl.uniform2fv(u.uRippleShape, s.rippleShape || [27, 0]);
+    gl.uniform4fv(u.uShimmer, s.shimmer); gl.uniform2fv(u.uWave, s.wave || [0, 0]);
+    gl.uniform1f(u.uBase, s.base || 0); gl.uniform1f(u.uNoise, s.noise); gl.uniform1f(u.uSpread, s.spread ?? 1);
+    gl.uniform1i(u.uRow, s.row); gl.uniform1f(u.uMotion, f.motion);
+    gl.drawArrays(gl.POINTS, 0, count);
+  }
+
+  /** f: {time, flow, quality, motion, pool?, texts?} with positions in device pixels */
   render(f) {
     if (this.lost) return;
     const gl = this.gl, [main, d4, d8, tmp] = this.targets;
@@ -138,6 +174,7 @@ export class Renderer {
     gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE);
     gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, this.paletteTex);
     if (f.pool) this.drawPool(f, f.pool);
+    for (const t of f.texts || []) this.drawText(f, t);
     gl.disable(gl.BLEND);
 
     const pass = (prog, src, dst, set) => {

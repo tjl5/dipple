@@ -161,6 +161,88 @@ void main(){
   place(s, labToRgb(lab), alpha);
 }`;
 
+// Live + ripples() + the sink, for the logo, prompts and chord names. Positions are in the text's own units.
+export const TEXT_VS = COMMON + `
+uniform sampler2D uPoints;   // sampled points inside the letters
+uniform int uPointCount;
+uniform float uSize;         // font size the sampling used
+uniform vec2 uSpan;          // left and right edge of the text
+uniform float uScatter;
+uniform float uFade;
+uniform vec3 uGather;        // age, delay spread, duration
+uniform float uGatherFar;
+uniform vec4 uBlow;          // age (below 0: not yet), spread over the width, duration, distance
+uniform vec2 uSink;          // age (below 0: not yet), duration
+uniform vec4 uRipples[${MAX_RIPPLES}]; // x, y, age, strength
+uniform int uRippleCount;
+uniform vec2 uRippleShape;   // wavelength, amplitude
+uniform vec4 uShimmer;       // lightness amount, waves over the width, speed, lift by ripples
+uniform vec2 uWave;          // bob height, brightness change
+uniform float uBase;         // added lightness
+uniform float uNoise;        // lightness noise
+uniform float uSpread;       // how much of the palette the text uses
+uniform int uRow;
+uniform float uMotion;
+
+void main(){
+  uint id = uint(gl_VertexID);
+  vec3 h0 = rnd(id, 0u, 21u), h5 = rnd(id, 0u, 22u), h6 = rnd(id, 0u, 23u);
+  float life = mix(.55,1.7,h0.x), cyc = uTime/life + h0.y*7.0, f = fract(cyc);
+  uint k = uint(floor(cyc));
+  vec3 h1 = rnd(id, k, 4u), h2 = rnd(id, k, 5u);
+  int i = min(int(h1.x*float(uPointCount)), uPointCount-1);
+  vec2 P = texelFetch(uPoints, ivec2(i & 127, i >> 7), 0).xy + h1.yz;
+  float ang = h2.x*TAU, al = -log(max(h0.z,1e-4)), dl = h5.x, nz = gauss(h5.yz).x;
+
+  // scatter: a tight fuzz, and one grain in ten strays well outside the letter
+  float e = -log(max(h2.y,1e-4))*uSize*.016 + (h2.z < .10 ? -log(max(h6.x,1e-4))*uSize*.07 : 0.0);
+  float g = uSize/230.0, dr = (f-.35)*9.0*g;
+  P += vec2(cos(ang+f*2.0), sin(ang+f*2.0))*e*uScatter + flow(P, uTime)*(2.2*g+dr*.5)*mix(.5,1.0,uMotion);
+  float a = pow(sin(f*3.14159265),.7)*al;
+
+  // soft wide ripples crossing the letters
+  float h = 0.0; vec2 o = vec2(0.0);
+  for (int r=0;r<uRippleCount;r++){
+    vec4 s = uRipples[r]; vec2 q = P-s.xy; float d = length(q)+1.0, x = d-s.z*120.0*g, w0 = x/((70.0+s.z*60.0)*max(g,.5));
+    float w = s.w*sin(x/uRippleShape.x)*exp(-w0*w0)*exp(-s.z*.55)*(1.0-exp(-s.z*9.0));
+    h += w; o += q/d*w;
+  }
+  P += o*uRippleShape.y*uMotion;
+  float p = (P.x-uSpan.x)/(uSpan.y-uSpan.x), hc = clamp(h,-1.0,1.0);
+
+  // gather from loose grains
+  float gt = smoothstep(0.0,1.0,(uGather.x-dl*uGather.y)/uGather.z), kk = (1.0-gt)*(1.0-gt);
+  float far = -log(max(h6.y*h6.z,1e-5))*uGatherFar, dir = h6.x*TAU + 1.5*kk;
+  P += kk*far*vec2(cos(dir), sin(dir))*mix(.3,1.0,uMotion);
+  a *= pow(gt,1.5);
+
+  // blow away, starting at the right
+  if (uBlow.x >= 0.0){
+    float q = clamp((uBlow.x-(1.0-clamp(p,0.0,1.0))*uBlow.y-dl*.2)/uBlow.z, 0.0, 1.0), q4 = pow(q,1.4);
+    P += vec2(q4*uBlow.w*life, -q4*uBlow.w*.36*al + q*uBlow.w*.09*sin(P.x/40.0))*mix(.4,1.0,uMotion);
+    a *= pow(1.0-q,1.3);
+  }
+  float wave = sin(p*11.0-uTime*3.2);
+  P.y += wave*uWave.x*uMotion;
+  a *= (1.0+.35*hc)*(1.0+uWave.y*wave);
+
+  // sink: twisting, shrinking and darkening, the middle first
+  if (uSink.x >= 0.0){
+    float d = length(P), q = clamp((uSink.x-.12-d/1500.0-dl*.25)/uSink.y, 0.0, 1.0);
+    if (uMotion < 1.0) a *= 1.0-smoothstep(0.0,.7,q);
+    else {
+      float s = 1.0/(1.0+9.0*pow(q,2.6)), t = .6*pow(q,1.5) + .10*sin(d/40.0-uSink.x*2.5)*smoothstep(0.0,.4,q);
+      P = mat2(cos(t),sin(t),-sin(t),cos(t))*P*s;
+      a *= pow(s,2.3)*(1.0-smoothstep(.8,1.0,q));
+    }
+  }
+  a *= uFade;
+  if (a < .006) { hide(); return; }
+  vec3 lab = palette(p*uSpread + nz*.05, uRow);
+  lab.x = clamp(lab.x + uBase + uShimmer.x*sin(p*uShimmer.y-uTime*uShimmer.z) + uShimmer.w*hc + nz*uNoise, .15, .97);
+  place(P, labToRgb(lab), a);
+}`;
+
 export const GRAIN_FS = `#version 300 es
 precision highp float;
 flat in vec3 vColor; flat in float vRadius;

@@ -4,14 +4,20 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Dipple</title>
+<meta name="description" content="A pool of sand that ripples and morphs with what you play.">
+<link rel="preconnect" href="https://api.fontshare.com">
 <style>
+@font-face { font-family: "Satoshi Local"; src: local("Satoshi Medium"), local("Satoshi-Medium"); font-weight: 500; }
 html, body { margin: 0; height: 100%; overflow: hidden; background: #070708; }
 #pool { position: fixed; inset: 0; width: 100%; height: 100%; display: block; }
 #piano { position: fixed; left: 0; bottom: 0; width: 100%; display: block; touch-action: none; user-select: none; -webkit-user-select: none; }
+.hidden-text { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; margin: 0; }
 </style>
 </head>
 <body>
-<canvas id="pool"></canvas>
+<h1 class="hidden-text">Dipple</h1>
+<p id="prompt" class="hidden-text"></p>
+<canvas id="pool" aria-hidden="true"></canvas>
 <canvas id="piano"></canvas>
 <script type="module" src="src/main.js"></script>
 </body>

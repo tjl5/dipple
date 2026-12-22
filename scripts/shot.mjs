@@ -5,6 +5,12 @@ import { serve, launch } from './browser.mjs';
 const CM9 = [48, 63, 67, 70, 74];
 const chord = (notes, vel, ms = 1600) => async (p) => { await p.skip(); await p.on(notes, vel); await p.step(ms); };
 const SHOTS = {
+  waiting: async (p) => { await p.step(4200); },
+  'prompt-1': async (p) => { await p.step(3300); },
+  'prompt-2': async (p) => { await p.step(7900); },
+  sink: async (p) => { await p.step(4500); await p.on([62], 0.6); await p.step(250); await p.save('sink-1'); await p.step(1100); await p.save('sink-2'); await p.step(550); await p.save('sink-3'); await p.step(1200); },
+
+  'sound-locked': chord([60, 64, 67], 0.5, 2500),
   rest: async (p) => { await p.skip(); await p.step(3000); },
   'soft-note': chord([69], 0.25),
   C: chord([60, 64, 67], 0.45),
@@ -20,12 +26,14 @@ const wanted = process.argv.slice(2);
 const names = wanted.length ? wanted : Object.keys(SHOTS);
 await mkdir('shots', { recursive: true });
 const server = await serve(), browser = await launch();
+const open = await launch({ args: ['--use-angle=metal', '--ignore-gpu-blocklist', '--autoplay-policy=no-user-gesture-required'] }); // sound allowed, so its prompt stays away
 for (const name of names) {
-  const page = await browser.newPage({ viewport: { width: 1280, height: 720 }, deviceScaleFactor: Number(process.env.DPR) || 1.5 });
+  const page = await (name === 'sound-locked' ? browser : open).newPage({ viewport: { width: 1280, height: 720 }, deviceScaleFactor: Number(process.env.DPR) || 1.5 });
   page.on('console', (m) => { if (['error', 'warning'].includes(m.type())) console.log(name, m.type(), m.text()); });
   page.on('pageerror', (e) => console.log(name, 'ERROR', e.message));
   await page.goto(server.url + '?test');
   await page.waitForFunction(() => window.__piano);
+  await page.evaluate(() => window.__piano.ready);
   const p = {
     page,
     step: (ms) => page.evaluate((ms) => window.__piano.step(ms), ms),
@@ -38,5 +46,5 @@ for (const name of names) {
   await p.save(name);
   await page.close();
 }
-await browser.close(); server.close();
+await browser.close(); await open.close(); server.close();
 console.log('saved', names.join(', '));
