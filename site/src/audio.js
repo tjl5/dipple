@@ -55,11 +55,13 @@ export class Synth {
 
   setMuted(m) {
     this.muted = m;
-    this.out?.gain.setTargetAtTime(m ? 0 : 1, this.ctx.currentTime, 0.015);
+    if (this.ctx) this.out.gain.setTargetAtTime(m ? 0 : 1, this.ctx.currentTime, 0.015);
   }
 
   noteOn(note, velocity) {
     const ctx = this.ctx;
+    // Once the page has been clicked or typed on, even a MIDI note may wake sound again, say after the Mac slept.
+    if (ctx && !this.running && !this.unlocking && globalThis.navigator?.userActivation?.hasBeenActive) this.unlock();
     if (!ctx || this.muted || (!this.running && !this.unlocking)) return; // locked: don't pile up notes that would all burst out later
     const old = this.voices.get(note);
     if (old) this.stop(old, 0.03);

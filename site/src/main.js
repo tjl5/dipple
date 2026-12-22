@@ -7,6 +7,8 @@ import { Piano } from './piano.js';
 import { chordColor, metalColor } from './color.js';
 import { chordName } from './chord.js';
 import { loadFont, logoGlyph, NameLine } from './text.js';
+import { Controls } from './controls.js';
+import { Quality } from './quality.js';
 import { Intro, PromptLine, PromptPicker, PROMPTS, TOUCH_PROMPTS, SOUND_PROMPT, METAL_ROW } from './intro.js';
 
 const params = new URLSearchParams(location.search);
@@ -15,7 +17,14 @@ const $ = (id) => document.getElementById(id);
 const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
 const coarse = matchMedia('(pointer: coarse)').matches;
 
-const renderer = new Renderer($('pool'));
+const storage = safeStorage();
+let renderer, broken = null;
+try { renderer = new Renderer($('pool')); } catch (e) {
+  // No WebGL2: sound, keys and the piano still work, so carry on without the sand.
+  broken = e;
+  console.warn('Dipple: no sand,', e.message);
+  renderer = { setPalette() {}, resize() {}, render() {}, freeGlyph() {} };
+}
 const pool = new PoolState((row, fn) => renderer.setPalette(row, fn), { reduced });
 const expression = new Expression();
 const synth = new Synth();
@@ -26,24 +35,27 @@ paintMetal();
 const names = new NameLine((row, fn) => renderer.setPalette(row, fn));
 const line = new PromptLine((text) => { $('prompt').textContent = text; });
 names.onDrop = line.onDrop = (glyph) => renderer.freeGlyph(glyph);
-const intro = new Intro({ line, reduced, picker: new PromptPicker(coarse ? TOUCH_PROMPTS : PROMPTS, { storage: safeStorage() }) });
+const intro = new Intro({ line, reduced, picker: new PromptPicker(coarse ? TOUCH_PROMPTS : PROMPTS, { storage }) });
 renderer.onRestore = () => { pool.repaint(); names.repaint(); paintMetal(); resize(); };
 function safeStorage() { try { return localStorage; } catch { return null; } }
 
 let time = 0, view;
-const count = 700000;
+const quality = new Quality(coarse || Math.min(innerWidth, innerHeight) < 600 ? 280000 : 700000);
+let playedAt = -9, movedAt = -9, delay = 0;
 
 // --- notes: sound happens in the handler, visuals wait in this queue for the next frame
 const queue = [];
 const clock = () => (TEST ? time : performance.now() / 1000);
-const hub = new NoteHub({ sound: synth, emit: (e) => queue.push(e), now: clock });
+const hub = new NoteHub({ sound: synth, emit: (e) => { e.stamp = performance.now(); queue.push(e); }, now: clock });
 const estimator = new VelocityEstimator();
 const estimate = () => estimator.next(clock());
 
 let settleAt = Infinity, strikeAt = -9;
 function drain() {
   for (const e of queue) {
+    playedAt = time;
     if (e.type === 'on') {
+      delay = performance.now() - e.stamp;
       expression.noteOn(e.note, e.velocity, time);
       pool.addDrop(expression.droplet(e.note, e.velocity));
       if (intro.strike(e.velocity, Math.min(1, Math.max(-1, (e.note - 64) / 30)), time)) pool.openAt = intro.openAt + 0.45;
@@ -75,9 +87,25 @@ let pianoColour = null;
 
 // --- events
 const keyboard = new Keyboard(hub, estimate);
-const midi = new Midi(hub, () => {});
+const midi = new Midi(hub, (status, devices) => {
+  controls.setMidi(status, devices);
+  // Say it once someone is playing, not over the loading screen.
+  if (status === 'denied' && !intro.waiting) controls.midiNote(status);
+});
+const controls = new Controls($('controls'), {
+  muted: storage?.getItem('dipple.muted') === '1',
+  onMute(m) { synth.unlock(); synth.setMuted(m); try { storage?.setItem('dipple.muted', m ? '1' : '0'); } catch { /* private window */ } },
+  onMidi() { if (midi.status === 'denied') controls.midiNote('denied'); else midi.connect(); },
+});
+synth.setMuted(controls.muted);
 const pointers = new Pointers(hub, estimate, (x, y) => piano.noteAt(x, y - (view.h - view.piano)));
-const gesture = () => { synth.unlock(); if (midi.status === 'idle') midi.connect(); };
+let first = true;
+const gesture = () => {
+  synth.unlock();
+  if (midi.status === 'idle') midi.connect();
+  else if (first) controls.midiNote(midi.status);
+  first = false;
+};
 const releaseAll = () => { keyboard.down.clear(); pointers.release(); hub.releaseAll((s) => !s.startsWith('midi')); };
 
 addEventListener('keydown', (e) => { if (!e.repeat && !e.metaKey && !e.ctrlKey) synth.unlock(); if (keyboard.keydown(e) || (intro.waiting && keyboard.playAny(e))) gesture(); });
@@ -101,7 +129,7 @@ $('piano').addEventListener('pointerdown', (e) => {
   if (pointers.down(e.pointerId, e.clientX, e.clientY)) $('piano').setPointerCapture(e.pointerId);
   gesture();
 });
-addEventListener('pointermove', (e) => pointers.move(e.pointerId, e.clientX, e.clientY));
+addEventListener('pointermove', (e) => { movedAt = time; pointers.move(e.pointerId, e.clientX, e.clientY); });
 for (const t of ['pointerup', 'pointercancel']) addEventListener(t, (e) => { synth.unlock(); pointers.up(e.pointerId); if (taps.delete(e.pointerId)) hub.releaseAll((s) => s === 'tap:' + e.pointerId); });
 
 function resize() {
@@ -136,27 +164,43 @@ function soundPrompt() {
 }
 let asking = false, pianoOpacity = -1;
 
+// Graphics can be taken away (sleep, driver reset). It normally comes back by itself.
+$('pool').addEventListener('webglcontextlost', () => setTimeout(() => { if (renderer.lost) controls.say('The graphics stopped. Reload to bring the pool back.', Infinity); }, 4000));
+
+const stats = params.has('stats') && document.body.appendChild(Object.assign(document.createElement('pre'), { id: 'stats' }));
+let fps = 60, statsAt = 0;
+function showStats(ms) {
+  fps += (1000 / Math.max(ms, 1) - fps) * 0.05;
+  if (time - statsAt < 0.25) return;
+  statsAt = time;
+  stats.textContent = `${fps.toFixed(0)} fps\n${quality.count.toLocaleString('en')} grains\nkey to next frame ${delay.toFixed(1)} ms\nsound output ${synth.running ? (synth.latency * 1000).toFixed(0) + ' ms' : synth.ctx?.state ?? 'none'}\nMIDI ${midi.status}`;
+}
+
 function draw(dt) {
   const { dpr } = view, open = intro.opening(time);
   const opacity = open ? open.piano : 0;
   if (opacity !== pianoOpacity) { $('piano').style.opacity = pianoOpacity = opacity; }
   piano.update(dt, new Set([...hub.notes].filter(([, n]) => n.releasedAt === null).map(([n]) => n)), pianoColour);
+  // Buttons stay while waiting, show when the mouse moves, and get out of the way of playing.
+  controls.setVisible(intro.waiting || (!hub.notes.size && time - playedAt > 2.5 && time - movedAt < 6));
+  const count = quality.count;
   const sand = open && { ...pool.uniforms(expression, open.reveal), x: view.cx * dpr, y: view.cy * dpr, scale: view.poolScale * dpr, count };
   if (sand) sand.dim += open.flash;
   renderer.render({
-    time: time + 40, flow: pool.flow, quality: 1, motion: reduced ? 0.35 : 1, pool: sand,
+    time: time + 40, flow: pool.flow, quality: count / quality.max, motion: reduced ? 0.35 : 1, pool: sand,
     texts: [...intro.items(time, view), ...line.items(time, view), ...names.items(time, expression.energy, { x: 0, y: 0, scale: view.nameScale * dpr })],
   });
 }
 
 midi.start();
-const ready = loadFont(() => names.clearCache()).then(() => intro.begin(logoGlyph(), time));
+if (broken) { intro.skip(0); controls.say('This browser can’t draw the sand (WebGL2 is off), but you can still play.', Infinity); }
+const ready = loadFont(() => names.clearCache()).then(() => { if (intro.waiting) intro.begin(logoGlyph(), time); });
 if (TEST) {
-  window.__piano = { noteOn: (n, v) => hub.noteOn('test', n, v), noteOff: (n) => hub.noteOff('test', n), skipIntro() { intro.skip(time); pool.openAt = 0; }, ready, intro,
+  window.__piano = { noteOn: (n, v) => hub.noteOn('test', n, v), noteOff: (n) => hub.noteOff('test', n), skipIntro() { intro.skip(time); pool.openAt = 0; }, ready, intro, renderer,
     step(ms) { for (let left = ms; left > 0; left -= 16) simulate(Math.min(16, left) / 1000); draw(ms / 1000); }, hub, synth, expression, pool };
   draw(0);
 } else {
   let last = performance.now();
-  const frame = (now) => { const dt = Math.max(0, Math.min(0.1, (now - last) / 1000)); last = now; simulate(dt); draw(dt); requestAnimationFrame(frame); };
+  const frame = (now) => { const ms = now - last; if (intro.openAt !== null && !document.hidden) quality.frame(ms); if (stats) showStats(ms); const dt = Math.max(0, Math.min(0.1, (now - last) / 1000)); last = now; simulate(dt); draw(dt); requestAnimationFrame(frame); };
   requestAnimationFrame(frame);
 }

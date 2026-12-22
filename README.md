@@ -8,6 +8,16 @@ Open this folder in the Code tab of the Claude desktop app and paste everything 
 ## Run it
 `npm run dev`, then open http://localhost:5173 in Chrome.
 
+Keys: `A W S E D F T G Y H U J K O L P ; '` play from C, `Z` / `X` change octave, `Space` sustains.
+Add `?stats` to the address to see frame rate, grain count and delay.
+
+## Check it
+- `npm test`: unit tests
+- `node scripts/shot.mjs [name ...]`: screenshots in `shots/`
+- `node scripts/check.mjs`: moving grain, odd setups, simulated MIDI and phone sizes in a real browser
+- `node scripts/live.mjs`: plays the page with real key events and measures key to sound
+- `node scripts/bench.mjs`: GPU cost of a frame
+
 ## Publish it
 1. Create an empty GitHub repository.
 2. In its Settings, under Pages, set Source to "GitHub Actions".
