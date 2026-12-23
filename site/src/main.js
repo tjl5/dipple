@@ -9,12 +9,16 @@ import { chordName } from './chord.js';
 import { loadFont, logoGlyph, NameLine } from './text.js';
 import { Controls } from './controls.js';
 import { Credits } from './credits.js';
+import { PopOut } from './popout.js';
 import { Quality } from './quality.js';
 import { Intro, PromptLine, PromptPicker, PROMPTS, TOUCH_PROMPTS, SOUND_PROMPT, METAL_ROW } from './intro.js';
 
 const params = new URLSearchParams(location.search);
 const TEST = params.has('test');
-const $ = (id) => document.getElementById(id);
+// Looked up once: the pop-out moves these elements to another document.
+const parts = Object.fromEntries(['pool', 'piano', 'prompt', 'credit', 'heart', 'controls', 'away', 'back'].map((id) => [id, document.getElementById(id)]));
+const $ = (id) => parts[id];
+let win = window; // the window the page is showing in: this tab, or the pop-out
 const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
 const coarse = matchMedia('(pointer: coarse)').matches;
 
@@ -107,10 +111,8 @@ function closeCredits() {
   $('credit').textContent = '';
 }
 heart.addEventListener('click', () => { if (credits.open) closeCredits(); else openCredits(); });
-heart.addEventListener('pointerup', () => setTimeout(() => heart.blur(), 0)); // so Space sustains again
+heart.addEventListener('pointerup', (e) => e.view.setTimeout(() => heart.blur(), 0)); // so Space sustains again
 for (const [t, v] of [['pointerenter', 1], ['focus', 1], ['pointerleave', 0], ['blur', 0]]) heart.addEventListener(t, () => { credits.hover.target = v; });
-addEventListener('pointerdown', (e) => { if (!heart.contains(e.target)) closeCredits(); });
-addEventListener('keydown', (e) => { if (e.code === 'Escape') closeCredits(); });
 
 // --- events
 const keyboard = new Keyboard(hub, estimate);
@@ -122,6 +124,12 @@ const midi = new Midi(hub, (status, devices) => {
 const controls = new Controls($('controls'), {
   muted: storage?.getItem('dipple.muted') === '1',
   onMute(m) { synth.unlock(); synth.setMuted(m); try { storage?.setItem('dipple.muted', m ? '1' : '0'); } catch { /* private window */ } },
+  onPop() {
+    if (popout.win) return popout.close();
+    synth.unlock();
+    popout.open().catch(() => controls.say('The pop-out window couldn’t open. Click the button again to retry.'));
+    if (midi.status === 'idle') midi.connect(); // the browser asks in the tab, so ask before attention leaves it
+  },
   onMidi() { if (midi.status === 'denied') controls.midiNote('denied'); else midi.connect(); },
 });
 synth.setMuted(controls.muted);
@@ -135,19 +143,28 @@ const gesture = () => {
 };
 const releaseAll = () => { keyboard.down.clear(); pointers.release(); hub.releaseAll((s) => !s.startsWith('midi')); };
 
-addEventListener('keydown', (e) => { if (!e.repeat && !e.metaKey && !e.ctrlKey) synth.unlock(); if (keyboard.keydown(e) || (intro.waiting && keyboard.playAny(e))) gesture(); });
-addEventListener('keyup', (e) => keyboard.keyup(e));
-addEventListener('blur', releaseAll);
-document.addEventListener('visibilitychange', () => { if (document.hidden) { releaseAll(); hub.releaseAll(); } });
-// On the loading screen the whole window is the instrument: left is low, right is high.
-addEventListener('pointerdown', (e) => {
-  if (e.button || !intro.waiting || e.target.closest?.('button')) return;
-  synth.unlock();
-  const scale = [48, 50, 52, 55, 57, 60, 62, 64, 67, 69, 72, 74, 76, 79, 81, 84];
-  hub.noteOn('tap:' + e.pointerId, scale[Math.min(15, Math.floor((e.clientX / view.w) * 16))], estimate());
-  taps.add(e.pointerId);
-  gesture();
-}, true);
+// Everything that listens to a whole window. The tab and the pop-out each get their own set.
+function listen(w) {
+  const addEventListener = w.addEventListener.bind(w);
+  addEventListener('pointerdown', (e) => { if (!heart.contains(e.target)) closeCredits(); });
+  addEventListener('keydown', (e) => { if (e.code === 'Escape') closeCredits(); });
+  addEventListener('keydown', (e) => { if (!e.repeat && !e.metaKey && !e.ctrlKey) synth.unlock(); if (keyboard.keydown(e) || (intro.waiting && keyboard.playAny(e))) gesture(); });
+  addEventListener('keyup', (e) => keyboard.keyup(e));
+  addEventListener('blur', releaseAll);
+  w.document.addEventListener('visibilitychange', () => { if (w === win && w.document.hidden) { releaseAll(); hub.releaseAll(); } });
+  // On the loading screen the whole window is the instrument: left is low, right is high.
+  addEventListener('pointerdown', (e) => {
+    if (w !== win || e.button || !intro.waiting || e.target.closest?.('button')) return;
+    synth.unlock();
+    const scale = [48, 50, 52, 55, 57, 60, 62, 64, 67, 69, 72, 74, 76, 79, 81, 84];
+    hub.noteOn('tap:' + e.pointerId, scale[Math.min(15, Math.floor((e.clientX / view.w) * 16))], estimate());
+    taps.add(e.pointerId);
+    gesture();
+  }, true);
+  addEventListener('pointermove', (e) => { if (w !== win) return; movedAt = time; pointers.move(e.pointerId, e.clientX, e.clientY); });
+  for (const t of ['pointerup', 'pointercancel']) addEventListener(t, (e) => { synth.unlock(); pointers.up(e.pointerId); if (taps.delete(e.pointerId)) hub.releaseAll((s) => s === 'tap:' + e.pointerId); });
+  addEventListener('resize', () => { if (w === win) resize(); });
+}
 const taps = new Set();
 $('piano').addEventListener('pointerdown', (e) => {
   if (e.button || taps.has(e.pointerId)) return;
@@ -156,11 +173,9 @@ $('piano').addEventListener('pointerdown', (e) => {
   if (pointers.down(e.pointerId, e.clientX, e.clientY)) $('piano').setPointerCapture(e.pointerId);
   gesture();
 });
-addEventListener('pointermove', (e) => { movedAt = time; pointers.move(e.pointerId, e.clientX, e.clientY); });
-for (const t of ['pointerup', 'pointercancel']) addEventListener(t, (e) => { synth.unlock(); pointers.up(e.pointerId); if (taps.delete(e.pointerId)) hub.releaseAll((s) => s === 'tap:' + e.pointerId); });
 
 function resize() {
-  const dpr = Math.min(devicePixelRatio || 1, 2), w = innerWidth, h = innerHeight;
+  const dpr = Math.min(win.devicePixelRatio || 1, 2), w = win.innerWidth, h = win.innerHeight;
   const keys = coarse || w < 700 ? Math.min(150, Math.max(84, h * 0.17)) : h * 0.104;
   const fit = Math.min(w / 1280, h / 720), textScale = Math.min(w / 780, h / 720);
   view = {
@@ -173,8 +188,22 @@ function resize() {
   renderer.resize(w * dpr, h * dpr);
   piano.resize(w, keys, dpr, coarse);
 }
-addEventListener('resize', resize);
+listen(window);
 resize();
+
+const popout = new PopOut({
+  button: controls.pop, away: $('away'),
+  onMove(w) {
+    releaseAll();
+    win = w;
+    if (w !== window) listen(w);
+    controls.setFloating(w !== window);
+    movedAt = time; // show the buttons for a moment
+    resize();
+    startFrames();
+  },
+});
+$('back').onclick = () => popout.close();
 
 function simulate(dt) {
   time += dt;
@@ -192,7 +221,7 @@ function soundPrompt() {
   else if (!need && asking) line.hide(time);
   asking = need;
 }
-let asking = false, pianoOpacity = -1;
+let asking = false, pianoOpacity = -1, loop = 0;
 
 // Graphics can be taken away (sleep, driver reset). It normally comes back by itself.
 $('pool').addEventListener('webglcontextlost', () => setTimeout(() => { if (renderer.lost) controls.say('The graphics stopped. Reload to bring the pool back.', Infinity); }, 4000));
@@ -231,7 +260,22 @@ if (TEST) {
     step(ms) { for (let left = ms; left > 0; left -= 16) simulate(Math.min(16, left) / 1000); draw(ms / 1000); }, hub, synth, expression, pool };
   draw(0);
 } else {
-  let last = performance.now();
-  const frame = (now) => { const ms = now - last; if (intro.openAt !== null && !document.hidden) quality.frame(ms); if (stats) showStats(ms); const dt = Math.max(0, Math.min(0.1, (now - last) / 1000)); last = now; simulate(dt); draw(dt); requestAnimationFrame(frame); };
-  requestAnimationFrame(frame);
+  startFrames();
+}
+// Frames come from the window on screen: a hidden tab gets none, but the pop-out in front of it does.
+function startFrames() {
+  if (TEST) return draw(0);
+  const w = win, mine = ++loop; // only the newest loop runs, even if a hidden tab wakes with an old frame waiting
+  let last = null; // each window's clock starts at a different moment, so never compare across a move
+  const frame = (now) => {
+    if (mine !== loop) return;
+    const ms = last === null ? 0 : now - last;
+    last = now;
+    if (ms && intro.openAt !== null && !w.document.hidden) quality.frame(ms);
+    if (stats && ms) showStats(ms);
+    const dt = Math.max(0, Math.min(0.1, ms / 1000));
+    simulate(dt); draw(dt);
+    w.requestAnimationFrame(frame);
+  };
+  w.requestAnimationFrame(frame);
 }

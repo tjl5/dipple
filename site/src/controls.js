@@ -11,7 +11,7 @@ const MIDI_NOTE = {
 const css = (p) => { const c = metalColor(p); return `oklch(${c.lightness} ${c.chroma} ${c.hue})`; };
 
 export class Controls {
-  constructor(root, { onMute, onMidi, muted }) {
+  constructor(root, { onMute, onMidi, onPop, muted }) {
     const $ = (s) => root.querySelector(s);
     this.root = root; this.midi = $('#midi'); this.mute = $('#mute'); this.full = $('#full'); this.note = $('#note'); this.status = $('#status');
     document.documentElement.style.setProperty('--gold', css(0.2));
@@ -19,6 +19,8 @@ export class Controls {
     this.setMuted(muted);
     this.mute.onclick = () => { this.setMuted(!this.muted); onMute(this.muted); };
     this.midi.onclick = onMidi;
+    this.pop = $('#pop');
+    this.pop.onclick = onPop;
     if (!document.fullscreenEnabled) this.full.hidden = true;
     this.full.onclick = () => (document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen()).catch(() => {});
     document.addEventListener('fullscreenchange', () => {
@@ -27,8 +29,10 @@ export class Controls {
       this.full.classList.toggle('on', on);
     });
     // After a click, Space should sustain again instead of pressing the button.
-    root.addEventListener('pointerup', () => setTimeout(() => document.activeElement?.blur?.(), 0));
+    root.addEventListener('pointerup', (e) => e.view.setTimeout(() => root.ownerDocument.activeElement?.blur?.(), 0));
   }
+  /** The floating window can't go full screen, so hide that button there. */
+  setFloating(on) { this.full.hidden = on || !document.fullscreenEnabled; }
   setMuted(m) {
     this.muted = m;
     this.mute.classList.toggle('off', m);

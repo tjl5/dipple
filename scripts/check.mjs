@@ -1,5 +1,5 @@
 // Checks the finished page in a real browser: moving grain in every state, odd setups, simulated MIDI. Exits 1 on failure.
-// Usage: node scripts/check.mjs [grain] [setups] [midi] [heart] [phone]   (no names = all; separate parts can run side by side)
+// Usage: node scripts/check.mjs [grain] [setups] [midi] [heart] [phone] [popout]   (no names = all; separate parts can run side by side)
 import { mkdir } from 'node:fs/promises';
 import { serve, launch } from './browser.mjs';
 await mkdir('shots', { recursive: true });
@@ -162,6 +162,47 @@ console.log('Outside requests');
   const page = await open(); await page.waitForTimeout(2500);
   ok('only the Fontshare stylesheet and its font', [...page.outside].every((h) => /(^|\.)fontshare\.com$/.test(h)), [...page.outside].join(', ')); await page.close();
 }
+}
+if (want('popout')) {
+console.log('Pop-out window');
+const context = await browser.newContext({ viewport: { width: 1280, height: 720 } });
+const page = await context.newPage(), problems = [];
+const watch = (p) => { p.on('console', (m) => { if (m.type() === 'error') problems.push(m.text()); }); p.on('pageerror', (e) => problems.push(e.message)); };
+watch(page);
+await page.addInitScript(() => { window.__sounds = 0; const s = OscillatorNode.prototype.start; OscillatorNode.prototype.start = function (...a) { window.__sounds++; return s.apply(this, a); }; });
+await page.goto(server.url + '?stats', { waitUntil: 'domcontentloaded' }); await page.waitForTimeout(2500);
+const pop = async () => { const next = context.waitForEvent('page'); await page.click('#pop'); const p = await next; watch(p); await p.waitForSelector('#pool'); await p.setViewportSize({ width: 720, height: 720 }); await p.waitForTimeout(600); return p; };
+const sounds = () => page.evaluate(() => __sounds);
+let p = await pop();
+await p.screenshot({ path: 'shots/popout-waiting.png' });
+ok('everything moves, the tab says where it went', await page.evaluate(() => !document.getElementById('pool') && !document.getElementById('away').hidden));
+await page.screenshot({ path: 'shots/popout-tab.png' });
+ok('fills the window', await p.evaluate(() => { const c = document.getElementById('pool'); return c.width === Math.round(innerWidth * Math.min(devicePixelRatio, 2)) && c.clientHeight === innerHeight; }));
+await p.keyboard.press('a'); await p.waitForTimeout(3000);
+let before = await sounds();
+for (const k of ['a', 'd', 'g', 'j']) await p.keyboard.down(k);
+await p.waitForTimeout(1500);
+ok('keys play and the piano is up', await sounds() > before && await p.evaluate(() => +document.getElementById('piano').style.opacity > 0.5));
+const a = await p.screenshot({ path: 'shots/popout-chord.png' }); await p.waitForTimeout(100);
+ok('the sand is moving', !a.equals(await p.screenshot()));
+for (const k of ['a', 'd', 'g', 'j']) await p.keyboard.up(k);
+before = await sounds(); await p.mouse.click(360, 712);
+ok('mouse plays the piano', await sounds() > before);
+await p.click('#heart'); await p.waitForTimeout(1500);
+await p.screenshot({ path: 'shots/popout-heart.png' });
+ok('heart opens the credit', await p.evaluate(() => /Alhasan/.test(document.getElementById('credit').textContent)));
+await p.keyboard.press('Escape'); await p.waitForTimeout(300);
+await p.mouse.move(300, 300); await p.waitForTimeout(3000);
+await Promise.all([p.waitForEvent('close'), p.click('#pop')]); await page.waitForTimeout(500);
+const home = () => page.evaluate(() => document.getElementById('pool')?.width === innerWidth * devicePixelRatio && document.getElementById('away').hidden && document.getElementById('piano').getClientRects().length === 1);
+ok('its button puts everything back', await home());
+before = await sounds(); await page.keyboard.press('d'); await page.waitForTimeout(3200);
+ok('the tab plays again', await sounds() > before);
+p = await pop(); await Promise.all([p.waitForEvent('close'), page.click('#back')]); await page.waitForTimeout(400);
+ok('opens a second time, and the tab can call it back', await home());
+ok('no errors', !problems.length, problems.join()); await context.close();
+const old = await open({ init: () => { delete window.documentPictureInPicture; } });
+ok('no button where it is not supported', await old.evaluate(() => document.getElementById('pop').hidden)); await old.close();
 }
 await browser.close(); server.close();
 console.log(bad ? `${bad} failed` : 'all passed');

@@ -62,8 +62,18 @@ They sit at the top right and fade away while you play. Move the mouse to bring 
 
 - **Connect MIDI** shows whether a MIDI keyboard is connected
 - **Speaker** mutes Dipple, and it remembers your choice
+- **Square with an arrow** pops Dipple out into its own window (Chrome and Edge on a computer)
 - **Corners** go full screen
 - **The faint heart** never leaves. It takes on the colours of whatever you play. Click it 🤍
+
+## Keep it floating
+
+Click the pop-out button and Dipple moves into a small window that stays above your other apps, with no tabs around it. Drag it anywhere and resize it. Everything still works in there.
+
+- **MIDI** keeps playing while you use other apps. Allow MIDI first, because the browser asks in the tab.
+- **The computer keyboard** plays while the floating window is selected, so click it first.
+- **Keep the original tab open.** You can leave it in the background, but closing it closes the window too.
+- **To put it back,** click the button again or close the window.
 
 ## If something isn't right
 
