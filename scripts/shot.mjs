@@ -10,6 +10,11 @@ const SHOTS = {
   'prompt-2': async (p) => { await p.step(7900); },
   sink: async (p) => { await p.step(4500); await p.on([62], 0.6); await p.step(250); await p.save('sink-1'); await p.step(1100); await p.save('sink-2'); await p.step(550); await p.save('sink-3'); await p.step(1200); },
 
+  heart: async (p) => { await p.skip(); await p.step(2500); await p.page.click('#heart'); await p.step(2600); },
+  'heart-gathering': async (p) => { await p.skip(); await p.step(2500); await p.page.click('#heart'); await p.step(850); },
+  'heart-leaving': async (p) => { await p.skip(); await p.step(2500); await p.page.click('#heart'); await p.step(2600); await p.on([48, 63, 67, 70, 74], 0.8); await p.step(520); },
+  'heart-chord': async (p) => { await p.skip(); await p.on([48, 63, 67, 70, 74], 0.7); await p.step(1500); await p.page.click('#heart'); await p.step(2600); },
+  'heart-intro': async (p) => { await p.step(4200); await p.page.click('#heart'); await p.step(2600); },
   'sound-locked': chord([60, 64, 67], 0.5, 2500),
   rest: async (p) => { await p.skip(); await p.step(3000); },
   'soft-note': chord([69], 0.25),

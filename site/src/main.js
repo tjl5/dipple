@@ -8,6 +8,7 @@ import { chordColor, metalColor } from './color.js';
 import { chordName } from './chord.js';
 import { loadFont, logoGlyph, NameLine } from './text.js';
 import { Controls } from './controls.js';
+import { Credits } from './credits.js';
 import { Quality } from './quality.js';
 import { Intro, PromptLine, PromptPicker, PROMPTS, TOUCH_PROMPTS, SOUND_PROMPT, METAL_ROW } from './intro.js';
 
@@ -33,10 +34,11 @@ const piano = new Piano($('piano'));
 const paintMetal = () => renderer.setPalette(METAL_ROW, metalColor);
 paintMetal();
 const names = new NameLine((row, fn) => renderer.setPalette(row, fn));
+const credits = new Credits((row, fn) => renderer.setPalette(row, fn));
 const line = new PromptLine((text) => { $('prompt').textContent = text; });
 names.onDrop = line.onDrop = (glyph) => renderer.freeGlyph(glyph);
 const intro = new Intro({ line, reduced, picker: new PromptPicker(coarse ? TOUCH_PROMPTS : PROMPTS, { storage }) });
-renderer.onRestore = () => { pool.repaint(); names.repaint(); paintMetal(); resize(); };
+renderer.onRestore = () => { pool.repaint(); names.repaint(); credits.tint.paint(); paintMetal(); resize(); };
 function safeStorage() { try { return localStorage; } catch { return null; } }
 
 let time = 0, view;
@@ -58,6 +60,10 @@ function drain() {
       delay = performance.now() - e.stamp;
       expression.noteOn(e.note, e.velocity, time);
       pool.addDrop(expression.droplet(e.note, e.velocity));
+      // Playing sends the credit away. If it was covering the logo, go straight to the pool.
+      if (intro.waiting && credits.hush.x > 0.5) intro.logo = null;
+      closeCredits();
+      credits.strike(e.velocity, time);
       if (intro.strike(e.velocity, Math.min(1, Math.max(-1, (e.note - 64) / 30)), time)) pool.openAt = intro.openAt + 0.45;
       names.strike(e.velocity, time);
       strikeAt = time;
@@ -79,11 +85,32 @@ function showChord() {
   const velocity = notes.reduce((s, n) => s + hub.notes.get(n).velocity, 0) / (notes.length || 1);
   pool.setNotes(notes, velocity, expression.activity);
   shown = { notes, velocity };
+  if (notes.length || tinted) credits.tint.set(notes, velocity, time);
+  tinted = notes.length > 0;
   // Fingers land a few ms apart; name the chord once they have all arrived.
   nameAt = time + (notes.length ? 0.04 : 0);
   if (notes.length) pianoColour = chordColor(notes, velocity);
 }
-let pianoColour = null;
+let pianoColour = null, tinted = false;
+
+// --- the heart
+const heart = $('heart');
+function openCredits() {
+  credits.show(time);
+  heart.setAttribute('aria-expanded', 'true');
+  $('credit').textContent = 'Vibe coded by Alhasan';
+}
+function closeCredits() {
+  if (!credits.open) return;
+  credits.hide(time);
+  heart.setAttribute('aria-expanded', 'false');
+  $('credit').textContent = '';
+}
+heart.addEventListener('click', () => { if (credits.open) closeCredits(); else openCredits(); });
+heart.addEventListener('pointerup', () => setTimeout(() => heart.blur(), 0)); // so Space sustains again
+for (const [t, v] of [['pointerenter', 1], ['focus', 1], ['pointerleave', 0], ['blur', 0]]) heart.addEventListener(t, () => { credits.hover.target = v; });
+addEventListener('pointerdown', (e) => { if (!heart.contains(e.target)) closeCredits(); });
+addEventListener('keydown', (e) => { if (e.code === 'Escape') closeCredits(); });
 
 // --- events
 const keyboard = new Keyboard(hub, estimate);
@@ -141,6 +168,8 @@ function resize() {
     textScale, promptScale: Math.max(textScale, 0.62), nameScale: Math.max(fit, 0.52),
     promptY: (h - keys) / 2 + Math.max(300 * textScale, 170), lowPromptY: h - keys - 26,
   };
+  const h0 = $('heart').getBoundingClientRect();
+  view.heart = { x: h0.left + h0.width / 2, y: h0.top + h0.height / 2 };
   renderer.resize(w * dpr, h * dpr);
   piano.resize(w, keys, dpr, coarse);
 }
@@ -154,6 +183,7 @@ function simulate(dt) {
   soundPrompt();
   expression.step(dt, time, hub.notes.size > 0);
   pool.step(dt, expression);
+  credits.step(dt, time);
 }
 // If MIDI plays before the browser allows sound, say so until it does. The visuals carry on regardless.
 function soundPrompt() {
@@ -182,21 +212,22 @@ function draw(dt) {
   if (opacity !== pianoOpacity) { $('piano').style.opacity = pianoOpacity = opacity; }
   piano.update(dt, new Set([...hub.notes].filter(([, n]) => n.releasedAt === null).map(([n]) => n)), pianoColour);
   // Buttons stay while waiting, show when the mouse moves, and get out of the way of playing.
-  controls.setVisible(intro.waiting || (!hub.notes.size && time - playedAt > 2.5 && time - movedAt < 6));
+  controls.setVisible(intro.waiting || (!hub.notes.size && time - playedAt > 2.5 && time - movedAt < 6), credits.open);
   const count = quality.count;
   const sand = open && { ...pool.uniforms(expression, open.reveal), x: view.cx * dpr, y: view.cy * dpr, scale: view.poolScale * dpr, count };
-  if (sand) sand.dim += open.flash;
+  const rest = 1 - credits.hush.x;   // everything else steps back while the credit is up
+  if (sand) sand.dim = (sand.dim + open.flash) * (0.1 + 0.9 * rest);
   renderer.render({
     time: time + 40, flow: pool.flow, quality: count / quality.max, motion: reduced ? 0.35 : 1, pool: sand,
-    texts: [...intro.items(time, view), ...line.items(time, view), ...names.items(time, expression.energy, { x: 0, y: 0, scale: view.nameScale * dpr })],
+    texts: [...intro.items(time, view, rest), ...line.items(time, view, rest), ...credits.items(time, view, expression.energy), ...names.items(time, expression.energy, { x: 0, y: 0, scale: view.nameScale * dpr })],
   });
 }
 
 midi.start();
-if (broken) { intro.skip(0); controls.say('This browser can’t draw the sand (WebGL2 is off), but you can still play.', Infinity); }
-const ready = loadFont(() => names.clearCache()).then(() => { if (intro.waiting) intro.begin(logoGlyph(), time); });
+if (broken) { document.body.classList.add('plain'); intro.skip(0); controls.say('This browser can’t draw the sand (WebGL2 is off), but you can still play.', Infinity); }
+const ready = loadFont(() => { names.clearCache(); credits.lines = credits.openedAt === null ? null : credits.lines; }).then(() => { if (intro.waiting) intro.begin(logoGlyph(), time); });
 if (TEST) {
-  window.__piano = { noteOn: (n, v) => hub.noteOn('test', n, v), noteOff: (n) => hub.noteOff('test', n), skipIntro() { intro.skip(time); pool.openAt = 0; }, ready, intro, renderer,
+  window.__piano = { noteOn: (n, v) => hub.noteOn('test', n, v), noteOff: (n) => hub.noteOff('test', n), skipIntro() { intro.skip(time); pool.openAt = 0; }, ready, intro, renderer, credits,
     step(ms) { for (let left = ms; left > 0; left -= 16) simulate(Math.min(16, left) / 1000); draw(ms / 1000); }, hub, synth, expression, pool };
   draw(0);
 } else {

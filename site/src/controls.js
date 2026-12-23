@@ -55,5 +55,5 @@ export class Controls {
     clearTimeout(this.timer);
     if (ms !== Infinity) this.timer = setTimeout(() => { this.showing = false; this.note.classList.remove('show'); }, ms);
   }
-  setVisible(v) { v ||= !!this.showing; if (v !== this.visible) { this.visible = v; this.root.classList.toggle('quiet', !v); } }
+  setVisible(v, covered = false) { v = !covered && (v || !!this.showing); if (v !== this.visible) { this.visible = v; this.root.classList.toggle('quiet', !v); } }
 }

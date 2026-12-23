@@ -16,9 +16,16 @@ canvas { position: fixed; left: 0; display: block; width: 100%; }
 #pool { top: 0; height: 100%; }
 #piano { bottom: 0; opacity: 0; touch-action: none; }
 .hidden-text { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; margin: 0; }
-#controls { position: fixed; z-index: 1; top: max(14px, env(safe-area-inset-top)); right: max(14px, env(safe-area-inset-right)); display: flex; flex-wrap: wrap; justify-content: flex-end; max-width: min(340px, 60vw); transition: opacity .5s; opacity: .62; }
+#controls { position: fixed; z-index: 1; top: max(14px, env(safe-area-inset-top)); right: calc(max(14px, env(safe-area-inset-right)) + 44px); display: flex; flex-wrap: wrap; justify-content: flex-end; max-width: min(340px, 60vw); transition: opacity .5s; opacity: .62; }
+@media (max-width: 600px) { #controls { top: calc(max(14px, env(safe-area-inset-top)) + 74px); right: max(14px, env(safe-area-inset-right)); } }
 #controls.quiet { opacity: 0; transition-duration: 1.2s; }
 #controls:hover, #controls:focus-within { opacity: 1; }
+button#heart { position: fixed; z-index: 1; top: max(14px, env(safe-area-inset-top)); right: max(14px, env(safe-area-inset-right)); width: 40px; padding: 0; }
+#heart:hover { background: none; }
+#heart svg { display: none; }
+/* Without WebGL2 there is no grain, so the heart and credit fall back to plain shapes. */
+.plain #heart svg { display: block; opacity: .4; }
+.plain #credit { all: unset; position: fixed; inset: 0; display: grid; place-items: center; font-size: 28px; pointer-events: none; }
 button { all: unset; box-sizing: border-box; min-width: 40px; height: 40px; padding: 0 10px; display: inline-flex; align-items: center; justify-content: center; gap: 8px; border-radius: 20px; cursor: pointer; }
 button[hidden] { display: none; }
 button:hover { background: rgb(255 255 255 / .06); }
@@ -39,6 +46,8 @@ button svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke
 <p id="prompt" class="hidden-text"></p>
 <canvas id="pool" aria-hidden="true"></canvas>
 <canvas id="piano" role="img" aria-label="Piano. Play with the letter keys from A to the apostrophe, Z and X to change octave, and Space to sustain."></canvas>
+<p id="credit" class="hidden-text" role="status"></p>
+<button id="heart" type="button" aria-label="Who made this" aria-expanded="false"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 16C6 13 3 10.500 3 7.500 3 4 8 3.500 10 6.500 12 3.500 17 4 17 7.500 17 10.500 14 13 10 16z"/></svg></button>
 <div id="controls">
   <button id="midi" type="button"><i></i><span></span></button>
   <button id="mute" type="button"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3 8v4h3l4 3.5v-11L6 8z"/><path class="wave" d="M13 7.5a3.5 3.5 0 0 1 0 5M15.3 5.2a6.8 6.8 0 0 1 0 9.6"/><path class="slash" d="M13.5 8l4 4m0-4l-4 4"/></svg></button>

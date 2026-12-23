@@ -29,8 +29,9 @@ function pen(w, h, scale) {
 export function measure(text, px) { pen(1, 1, 1); g.font = font(px); return g.measureText(text); }
 
 /** @param items [{text, x, y, px}] placed in a w by h box whose origin is at (ox, oy) */
-export function sample(items, { w, h, ox, oy, points = 8192, scale = 1 }) {
+export function sample(items, { w, h, ox, oy, points = 8192, scale = 1, draw = null }) {
   pen(w, h, scale);
+  if (draw) { g.translate(ox, oy); draw(g); g.translate(-ox, -oy); }
   for (const it of items) { g.font = font(it.px); g.fillText(it.text, it.x + ox, it.y + oy); }
   const { data } = g.getImageData(0, 0, canvas.width, canvas.height), cw = canvas.width, inside = [];
   for (let i = 3, n = 0; i < data.length; i += 4, n++) if (data[i] > 110) inside.push(n);
@@ -54,6 +55,19 @@ export function logoGlyph() {
     { text: '7', x: x0 + D.width - 6, y: base - D.actualBoundingBoxAscent + seven.actualBoundingBoxAscent - 20, px: small },
     { text: 'ipple', x: x0 + D.width + seven.width - 8, y: base, px: S },
   ], { w: 960, h: 420, ox: 480, oy: 200, points: 32768 });
+}
+
+/** A soft, slightly plump heart about 100 units wide, centred on (0, 0). */
+export function heartGlyph() {
+  return sample([], { w: 140, h: 140, ox: 70, oy: 70, points: 4096, scale: 2, draw(g) {
+    g.beginPath();
+    g.moveTo(0, 44);
+    g.bezierCurveTo(-22, 26, -50, 8, -50, -16);
+    g.bezierCurveTo(-50, -46, -12, -52, 0, -24);
+    g.bezierCurveTo(12, -52, 50, -46, 50, -16);
+    g.bezierCurveTo(50, 8, 22, 26, 0, 44);
+    g.fill();
+  } });
 }
 
 /** One line of small text, centred on (0, 0) at the baseline. */

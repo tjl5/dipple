@@ -40,7 +40,7 @@ export class PromptLine {
     this.current.leaveAt = t; this.current = null;
     this.onText?.('');
   }
-  items(t, view) {
+  items(t, view, fade = 1) {
     this.list = this.list.filter((p) => { const keep = p.leaveAt === null || t - p.leaveAt < 1.8; if (!keep) this.onDrop?.(p.glyph); return keep; });
     return this.list.map((p) => {
       const css = Math.min(view.promptScale, (view.w - 32) / p.glyph.width);
@@ -48,7 +48,7 @@ export class PromptLine {
         x: view.cx * view.dpr, y: (p.low ? view.lowPromptY : view.promptY) * view.dpr, scale: css * view.dpr,
         glyph: p.glyph, row: METAL_ROW, size: 62, density: 6.5, gain: 0.4, scatter: 0.55,
         gather: [t - p.at, 0.45, 0.75], gatherFar: 27, blow: p.leaveAt === null ? null : [t - p.leaveAt, 0.45, 0.75, 95],
-        shimmer: [0.05, 11, 3.2, 0], wave: [2.2, 0.3], base: 0.02, noise: 0.05, spread: 0.8,
+        shimmer: [0.05, 11, 3.2, 0], wave: [2.2, 0.3], base: 0.02, noise: 0.05, spread: 0.8, fade,
       };
     });
   }
@@ -97,7 +97,7 @@ export class Intro {
     const q = t - this.openAt;
     return { reveal: 1.45 * (1 - Math.exp(-q * 1.15)) + q * 0.12, flash: 0.7 * Math.exp(-q * 1.3), piano: smoothstep(0.35, 1.4, q) };
   }
-  items(t, view) {
+  items(t, view, fade = 1) {
     if (!this.logo) return [];
     const sunk = this.waiting ? -1 : t - this.sinkAt;
     if (sunk > this.duration + 0.7) { this.logo = null; return []; }
@@ -106,7 +106,7 @@ export class Intro {
       glyph: this.logo, row: METAL_ROW, size: 230, density: 1.7, gain: 0.78, scatter: 1,
       gather: [t - this.startAt, 0.45, 1.05], gatherFar: 60, sink: [sunk, this.duration],
       ripples: this.ripples.map((r) => [r.x, r.y, t - r.at, r.strength]), rippleShape: [27, 3.6],
-      shimmer: [0.09, 7, 2.6, 0.07], noise: 0.06,
+      shimmer: [0.09, 7, 2.6, 0.07], noise: 0.06, fade,
     }];
   }
 }

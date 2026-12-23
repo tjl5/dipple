@@ -1,9 +1,11 @@
 // Checks the finished page in a real browser: moving grain in every state, odd setups, simulated MIDI. Exits 1 on failure.
+// Usage: node scripts/check.mjs [grain] [setups] [midi] [heart] [phone]   (no names = all; separate parts can run side by side)
 import { mkdir } from 'node:fs/promises';
 import { serve, launch } from './browser.mjs';
 await mkdir('shots', { recursive: true });
 const server = await serve(), browser = await launch();
 let bad = 0;
+const parts = process.argv.slice(2), want = (n) => !parts.length || parts.includes(n);
 const ok = (name, pass, extra = '') => { if (!pass) bad++; console.log(pass ? '  ok  ' : ' FAIL ', name, extra); };
 
 async function open({ query = '', init, block, ...options } = {}) {
@@ -30,6 +32,7 @@ const changed = (page, ms) => page.evaluate((ms) => {
   return { lit, share: lit ? diff / lit : 0 };
 }, ms);
 
+if (want('grain')) {
 console.log('Grain keeps moving (frames 100 ms apart)');
 for (const reducedMotion of ['no-preference', 'reduce']) {
   const page = await open({ query: '?test', reducedMotion });
@@ -44,6 +47,8 @@ for (const reducedMotion of ['no-preference', 'reduce']) {
   ok('no errors', !page.problems.length, page.problems.join()); await page.close();
 }
 
+}
+if (want('setups')) {
 console.log('Odd setups');
 {
   const page = await open({ block: true }); await page.waitForTimeout(2600);
@@ -85,6 +90,8 @@ console.log('Odd setups');
   ok('no errors', !page.problems.length, page.problems.join()); await page.close();
 }
 
+}
+if (want('midi')) {
 console.log('Simulated MIDI keyboard');
 const fakeMidi = () => {
   const port = { id: 'x', name: 'Test Piano', state: 'connected', onmidimessage: null };
@@ -105,12 +112,48 @@ const fakeMidi = () => {
   ok('no errors', !page.problems.length, page.problems.join()); await page.close();
 }
 
+}
+if (want('heart')) {
+console.log('Heart and credit');
+{
+  const page = await open(); await page.waitForTimeout(2500);
+  const shown = () => page.evaluate(() => document.getElementById('credit').textContent === 'Vibe coded by Alhasan');
+  const pianoUp = () => page.evaluate(() => +document.getElementById('piano').style.opacity > 0.5);
+  await page.click('#heart'); await page.waitForTimeout(300);
+  ok('opens on the loading screen without starting the pool', await shown() && !(await pianoUp()));
+  await page.mouse.move(300, 300); await page.waitForTimeout(1500);
+  ok('buttons step aside for the credit', await page.evaluate(() => getComputedStyle(document.getElementById('controls')).opacity === '0'));
+  await page.mouse.click(300, 300); await page.waitForTimeout(2500);
+  ok('clicking off closes it and goes on to the pool', !(await shown()) && await pianoUp());
+  await page.click('#heart'); await page.waitForTimeout(300); const again = await shown();
+  await page.mouse.click(300, 300); ok('opens over the pool, clicking off closes it', again && !(await shown()));
+  await page.click('#heart'); await page.keyboard.down('a'); await page.waitForTimeout(100);
+  ok('playing closes it', !(await shown())); await page.keyboard.up('a');
+  await page.click('#heart'); await page.keyboard.press('Escape'); ok('Escape closes it', !(await shown()));
+  await page.click('#heart'); await page.click('#heart'); ok('the heart closes it too', !(await shown()));
+  await page.keyboard.down('Space'); ok('Space sustains after a click on the heart', !(await shown())); await page.keyboard.up('Space');
+  ok('no errors', !page.problems.length, page.problems.join()); await page.close();
+}
+{
+  const page = await open({ query: '?test' });
+  await page.evaluate(() => { __piano.skipIntro(); __piano.step(2000); }); await page.click('#heart'); await step(page, 2600);
+  const r = await changed(page, 100); ok('credit grain keeps moving', r.share > 0.3, `${Math.round(r.share * 100)}%`);
+  // The heart alone: count lit pixels in its corner, at rest and while playing with the buttons hidden.
+  const corner = () => page.evaluate(() => { const c = document.getElementById('pool'), gl = c.getContext('webgl2'), b = document.getElementById('heart').getBoundingClientRect(), k = c.width / innerWidth, w = Math.round(b.width * k), h = Math.round(b.height * k), a = new Uint8Array(w * h * 4); __piano.step(16); gl.readPixels(Math.round(b.left * k), c.height - Math.round(b.bottom * k), w, h, gl.RGBA, gl.UNSIGNED_BYTE, a); let n = 0; for (let i = 0; i < a.length; i += 4) if (Math.max(a[i], a[i + 1], a[i + 2]) > 24) n++; return n; });
+  await page.keyboard.press('Escape'); await page.mouse.move(400, 400); await step(page, 3000); const rest = await corner();
+  await page.evaluate(() => { [60, 64, 67].forEach((n) => __piano.noteOn(n, 0.8)); __piano.step(1000); }); const playing = await corner();
+  ok('heart always visible, brighter while playing', rest > 60 && playing > rest, `${rest} then ${playing} lit pixels`); await page.close();
+}
+
+}
+if (want('phone')) {
 console.log('Phone');
 for (const [name, viewport] of [['phone', { width: 390, height: 844 }], ['phone-wide', { width: 844, height: 390 }]]) {
   const page = await open({ query: '?test', viewport, isMobile: true, hasTouch: true, deviceScaleFactor: 3 });
   await step(page, 4200); await page.screenshot({ path: `shots/${name}-waiting.png` });
   await page.evaluate(() => { __piano.skipIntro(); __piano.step(300); }); await page.touchscreen.tap(viewport.width / 2, viewport.height - 20); await step(page, 100);
   await page.evaluate(() => { [48, 51, 55, 58, 62].forEach((n) => __piano.noteOn(n, 0.9)); __piano.step(1800); }); await page.screenshot({ path: `shots/${name}-chord.png` });
+  await page.touchscreen.tap(viewport.width - 34, 34); await step(page, 2600); await page.screenshot({ path: `shots/${name}-credit.png` });
   ok(`${name}: no errors, no page scroll`, !page.problems.length && await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), page.problems.join()); await page.close();
 }
 
@@ -118,6 +161,7 @@ console.log('Outside requests');
 {
   const page = await open(); await page.waitForTimeout(2500);
   ok('only the Fontshare stylesheet and its font', [...page.outside].every((h) => /(^|\.)fontshare\.com$/.test(h)), [...page.outside].join(', ')); await page.close();
+}
 }
 await browser.close(); server.close();
 console.log(bad ? `${bad} failed` : 'all passed');
