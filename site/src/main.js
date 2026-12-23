@@ -102,7 +102,7 @@ const heart = $('heart');
 function openCredits() {
   credits.show(time);
   heart.setAttribute('aria-expanded', 'true');
-  $('credit').textContent = 'Vibe coded by Alhasan';
+  $('credit').textContent = 'Vibe coded by tjl5';
 }
 function closeCredits() {
   if (!credits.open) return;

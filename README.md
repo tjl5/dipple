@@ -112,4 +112,4 @@ Every push to `main` publishes the site through GitHub Pages.
 
 ---
 
-Vibe coded by Alhasan
+Vibe coded by tjl5

@@ -117,7 +117,7 @@ if (want('heart')) {
 console.log('Heart and credit');
 {
   const page = await open(); await page.waitForTimeout(2500);
-  const shown = () => page.evaluate(() => document.getElementById('credit').textContent === 'Vibe coded by Alhasan');
+  const shown = () => page.evaluate(() => document.getElementById('credit').textContent === 'Vibe coded by tjl5');
   const pianoUp = () => page.evaluate(() => +document.getElementById('piano').style.opacity > 0.5);
   await page.click('#heart'); await page.waitForTimeout(300);
   ok('opens on the loading screen without starting the pool', await shown() && !(await pianoUp()));
@@ -190,7 +190,7 @@ before = await sounds(); await p.mouse.click(360, 712);
 ok('mouse plays the piano', await sounds() > before);
 await p.click('#heart'); await p.waitForTimeout(1500);
 await p.screenshot({ path: 'shots/popout-heart.png' });
-ok('heart opens the credit', await p.evaluate(() => /Alhasan/.test(document.getElementById('credit').textContent)));
+ok('heart opens the credit', await p.evaluate(() => /tjl5/.test(document.getElementById('credit').textContent)));
 await p.keyboard.press('Escape'); await p.waitForTimeout(300);
 await p.mouse.move(300, 300); await p.waitForTimeout(3000);
 await Promise.all([p.waitForEvent('close'), p.click('#pop')]); await page.waitForTimeout(500);

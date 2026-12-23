@@ -1,4 +1,4 @@
-// The faint grain heart in the corner, and the credit it opens: "vibe coded by" / "Alhasan".
+// The faint grain heart in the corner, and the credit it opens: "vibe coded by" / "tjl5".
 import { chordColor, metalColor } from './color.js';
 import { heartGlyph, lineGlyph } from './text.js';
 import { Spring, mix, smoothstep } from './state.js';
@@ -49,7 +49,7 @@ export class Credits {
 
   show(t) {
     if (this.open) return;
-    this.lines ||= [lineGlyph('vibe coded by', 44), lineGlyph('Alhasan', 180)];
+    this.lines ||= [lineGlyph('vibe coded by', 44), lineGlyph('tjl5', 180)];
     this.openedAt = t + 0.15; this.leftAt = null; this.hush.target = 1;
     this.ripples = []; this.nextRipple = t + 1.2;
   }
